@@ -120,7 +120,7 @@ function save() { store(STATE_KEY, JSON.stringify(st)); }
 $("rules").innerHTML =
   `<li>${QUESTIONS.length} questions, ${CONFIG.SECONDS_PER_QUESTION} seconds each</li>` +
   `<li>If time runs out, the question is skipped</li>` +
-  `<li>Refreshing won't stop the clock</li>` +
+  `<li>The clock keeps running even if you refresh or close the page — answers auto-submit when time is up</li>` +
   `<li>One attempt per mobile number</li>` +
   `<li>Fastest correct answers win ties</li>`;
 
@@ -205,16 +205,24 @@ function choose(i, btn) {
   [...$("opts").children].forEach(b => b.disabled = true);
   btn.classList.add("picked");
   st.answers.push({ q: st.idx + 1, a: "ABCD"[i], ms: now - st.shownAt });
+  post({ action: "answer", quiz: CONFIG.QUIZ_ID, phone: st.phone, q: st.idx + 1, a: "ABCD"[i], ms: now - st.shownAt });
   st.idx++;
   st.shownAt = now + 250;   // next question appears after a short pause
   save();
   setTimeout(render, 250);
 }
 
+// Sends to the sheet even if the tab is being closed (sendBeacon survives page unload).
+function post(obj) {
+  const body = JSON.stringify(obj);
+  try { if (navigator.sendBeacon && navigator.sendBeacon(CONFIG.ENDPOINT, new Blob([body], { type: "text/plain;charset=utf-8" }))) return; } catch (e) {}
+  fetch(CONFIG.ENDPOINT, { method: "POST", mode: "no-cors", keepalive: true, headers: { "Content-Type": "text/plain;charset=utf-8" }, body }).catch(() => {});
+}
+
 function finish() {
   clearInterval(tick);
   const payload = {
-    quiz: CONFIG.QUIZ_ID, name: st.name, phone: st.phone,
+    action: "finish", quiz: CONFIG.QUIZ_ID, name: st.name, phone: st.phone,
     startedAt: new Date(st.startedAt).toISOString(), totalMs: Date.now() - st.startedAt,
     answers: st.answers.slice(0, QUESTIONS.length), ua: navigator.userAgent.slice(0, 120)
   };
