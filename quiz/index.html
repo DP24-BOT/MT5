@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>DDPL Quiz</title>
+<style>
+  :root { --bg:#0e1116; --card:#171b22; --line:#2a303b; --text:#f2f4f7; --muted:#9aa3b2; --gold:#e8b64a; --green:#2fbf71; --red:#e25555; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; justify-content:center; }
+  main { width:100%; max-width:520px; padding:28px 18px 40px; }
+  .brand { text-align:center; margin-bottom:22px; }
+  .brand .tag { color:var(--gold); letter-spacing:.25em; font-size:12px; font-weight:600; }
+  .brand h1 { margin:6px 0 0; font-size:30px; letter-spacing:.02em; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  input { width:100%; padding:14px; font-size:17px; border-radius:10px; border:1px solid var(--line); background:#0f1319; color:var(--text); outline:none; }
+  input:focus { border-color:var(--gold); }
+  .err { color:var(--red); font-size:13px; min-height:18px; margin-top:6px; }
+  button.primary { width:100%; margin-top:18px; padding:15px; font-size:17px; font-weight:600; border:0; border-radius:12px; background:var(--gold); color:#1a1405; cursor:pointer; }
+  button.primary:disabled { opacity:.5; }
+  .rules { color:var(--muted); font-size:14px; line-height:1.6; margin:16px 0 0; padding-left:18px; }
+  .top { display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--muted); margin-bottom:10px; }
+  .timer { font-weight:700; font-size:20px; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .timer.low { color:var(--red); }
+  .bar { height:6px; background:var(--line); border-radius:6px; overflow:hidden; margin-bottom:20px; }
+  .bar > div { height:100%; background:var(--gold); width:100%; transition:width .1s linear; }
+  .q { font-size:20px; line-height:1.4; margin:0 0 18px; font-weight:600; }
+  .opt { display:block; width:100%; text-align:left; padding:15px 16px; margin-bottom:10px; font-size:16px; border-radius:12px; border:1px solid var(--line); background:#0f1319; color:var(--text); cursor:pointer; }
+  .opt b { color:var(--gold); margin-right:10px; }
+  .opt.picked { border-color:var(--gold); background:#2a2312; }
+  .center { text-align:center; }
+  .big { font-size:46px; margin:6px 0; }
+  .muted { color:var(--muted); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="tag">DDPL</div><h1>Cricket Quiz</h1></div>
+
+  <section id="s-start" class="card">
+    <form id="f-start" novalidate>
+      <label for="name">Your name</label>
+      <input id="name" autocomplete="name" maxlength="40" aria-describedby="e-name">
+      <div class="err" id="e-name" aria-live="polite"></div>
+      <label for="phone">Mobile number</label>
+      <input id="phone" inputmode="numeric" autocomplete="tel" maxlength="18" placeholder="10-digit number" aria-describedby="e-phone">
+      <div class="err" id="e-phone" aria-live="polite"></div>
+      <button class="primary" type="submit">Start quiz</button>
+    </form>
+    <ul class="rules" id="rules"></ul>
+  </section>
+
+  <section id="s-quiz" class="card hidden">
+    <div class="top"><span id="count"></span><span class="timer" id="timer">15</span></div>
+    <div class="bar"><div id="bar"></div></div>
+    <p class="q" id="qtext"></p>
+    <div id="opts"></div>
+  </section>
+
+  <section id="s-end" class="card hidden center">
+    <div class="big">🏏</div>
+    <h2 id="end-title">Submitting…</h2>
+    <p class="muted" id="end-msg">Please don't close this page.</p>
+    <button class="primary hidden" id="retry">Try sending again</button>
+  </section>
+
+  <section id="s-done" class="card hidden center">
+    <div class="big">✅</div>
+    <h2>You've already played</h2>
+    <p class="muted">This quiz allows one attempt per person. Thanks for playing!</p>
+  </section>
+</main>
+
+<script>
+/* ================= HOST SETTINGS ================= */
+const CONFIG = {
+  // Paste your Google Apps Script web-app URL here (ends with /exec)
+  ENDPOINT: "https://script.google.com/macros/s/AKfycby74p4PLqktuBcVQGck77LZ_SrfNsEQVOlKNbzVX4NnLHGUFA4B9SbqY1WhRqlX96Ys/exec",
+  SECONDS_PER_QUESTION: 15,
+  QUIZ_ID: "ddpl-quiz-1"   // change this when you run a new quiz
+};
+
+/* Questions only. The correct answers live in the Google Sheet script,
+   so nobody can find them by looking at this page. */
+const QUESTIONS = [
+  { q: "Who has scored the most runs in DDPL history?", o: ["Nikhil", "Suhail", "Siraj", "Dhasharath"] },
+  { q: "Who has taken the most wickets in DDPL history?", o: ["Suhail", "Nagendra Prasad", "Nikhil", "Prasanna BR"] },
+  { q: "Who hit 9 sixes in an 8-over innings (77 off 26)?", o: ["Ajay", "Sandesh B", "Siraj", "Revanth"] },
+  { q: "Who scored DDPL's only century (113)?", o: ["Siraj", "Suhail", "Ajay", "Sandesh B"] },
+  { q: "Who has the best bowling figures in DDPL: 5 wickets for 4 runs?", o: ["Nikhil", "Nagendra Prasad", "Yogesh K", "Balu H"] },
+  { q: "Who took 4 wickets in a single over for just 2 runs?", o: ["Balu H", "Suhail", "Yogesh K", "T.S Mahesh"] },
+  { q: "Who reached 30 runs in only 6 balls?", o: ["Siraj", "Likith", "Siddu", "Sandesh B"] },
+  { q: "What is the highest team total in an 8-over DDPL match?", o: ["89", "93", "100", "92"] },
+  { q: "Who has taken the most catches in DDPL?", o: ["Suhail", "Nikhil", "Darshan Patil", "Sandeep B R"] },
+  { q: "How many hat-tricks have been taken in DDPL?", o: ["1", "2", "3", "5"] },
+  { q: "Who has played the most DDPL matches?", o: ["Yadhu", "Suhail", "Nikhil", "Nagendra Prasad"] },
+  { q: "Nikhil has dismissed which batter a record 17 times?", o: ["Yadhu", "Suhail", "Dhasharath", "Nagendra Prasad"] },
+  { q: "Where do DDPL batters score the most runs?", o: ["Long-off", "Deep extra cover", "Deep mid-wicket", "Deep backward square leg"] },
+  { q: "Who smashed 34 runs in the very first over of an innings?", o: ["Siraj", "Jayadevan V", "Revanth", "Sandesh B"] },
+  { q: "Which captain's team has won the most DDPL matches?", o: ["Ajay", "Yogi", "Vishwa", "Prasanna"] }
+];
+/* ================================================= */
+
+const $ = id => document.getElementById(id);
+const DONE_KEY = "ddplquiz_done_" + CONFIG.QUIZ_ID;
+const PENDING_KEY = "ddplquiz_pending_" + CONFIG.QUIZ_ID;
+let player = null, idx = 0, answers = [], tick = null, deadline = 0, shownAt = 0, startedAt = 0;
+
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+$("rules").innerHTML =
+  `<li>${QUESTIONS.length} questions, ${CONFIG.SECONDS_PER_QUESTION} seconds each</li>` +
+  `<li>If time runs out, the question is skipped</li>` +
+  `<li>You can't go back, and you get one attempt only</li>` +
+  `<li>Fastest correct answers win ties</li>`;
+
+function show(id) { ["s-start","s-quiz","s-end","s-done"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
+
+function cleanPhone(v) {
+  let d = v.replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return d;
+}
+
+["name","phone"].forEach(id => $(id).addEventListener("input", () => { $("e-"+id).textContent = ""; }));
+
+$("f-start").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const name = $("name").value.trim().replace(/\s+/g, " ");
+  const phone = cleanPhone($("phone").value);
+  let ok = true;
+  if (name.length < 2) { $("e-name").textContent = "Enter your name"; ok = false; }
+  if (!/^[6-9]\d{9}$/.test(phone)) { $("e-phone").textContent = "Enter a valid 10-digit mobile number"; ok = false; }
+  if (!ok) return;
+  player = { name, phone };
+  startedAt = Date.now();
+  idx = 0; answers = [];
+  show("s-quiz");
+  showQuestion();
+});
+
+function showQuestion() {
+  const item = QUESTIONS[idx];
+  $("count").textContent = `Question ${idx + 1} of ${QUESTIONS.length}`;
+  $("qtext").textContent = item.q;
+  const box = $("opts"); box.innerHTML = "";
+  item.o.forEach((text, i) => {
+    const b = document.createElement("button");
+    b.className = "opt"; b.type = "button";
+    const letter = document.createElement("b"); letter.textContent = "ABCD"[i];
+    b.append(letter, document.createTextNode(text));
+    b.addEventListener("click", () => choose(i, b), { once: true });
+    box.appendChild(b);
+  });
+  shownAt = Date.now();
+  deadline = shownAt + CONFIG.SECONDS_PER_QUESTION * 1000;
+  clearInterval(tick);
+  tick = setInterval(update, 100);
+  update();
+}
+
+function update() {
+  const left = Math.max(0, deadline - Date.now());
+  const secs = Math.ceil(left / 1000);
+  $("timer").textContent = secs;
+  $("timer").classList.toggle("low", secs <= 5);
+  $("bar").style.width = (left / (CONFIG.SECONDS_PER_QUESTION * 1000) * 100) + "%";
+  if (left <= 0) record(null);
+}
+
+function choose(i, btn) {
+  if (Date.now() > deadline) return;
+  [...$("opts").children].forEach(b => b.disabled = true);
+  btn.classList.add("picked");
+  record(i);
+}
+
+function record(choice) {
+  clearInterval(tick);
+  answers.push({ q: idx + 1, a: choice === null ? "" : "ABCD"[choice], ms: choice === null ? CONFIG.SECONDS_PER_QUESTION * 1000 : Date.now() - shownAt });
+  idx++;
+  if (idx < QUESTIONS.length) setTimeout(showQuestion, choice === null ? 0 : 250);
+  else finish();
+}
+
+function finish() {
+  const payload = {
+    quiz: CONFIG.QUIZ_ID, name: player.name, phone: player.phone,
+    startedAt: new Date(startedAt).toISOString(), totalMs: Date.now() - startedAt,
+    answers, ua: navigator.userAgent.slice(0, 120)
+  };
+  store(PENDING_KEY, JSON.stringify(payload));
+  store(DONE_KEY, "1");
+  show("s-end");
+  send(payload);
+}
+
+async function send(payload) {
+  $("retry").classList.add("hidden");
+  $("end-title").textContent = "Submitting…";
+  $("end-msg").textContent = "Please don't close this page.";
+  try {
+    await fetch(CONFIG.ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
+    try { localStorage.removeItem(PENDING_KEY); } catch (e) {}
+    $("end-title").textContent = "Answers submitted!";
+    $("end-msg").textContent = `Thanks ${payload.name}. Results will be announced by the host. 🏆`;
+  } catch (e) {
+    $("end-title").textContent = "Couldn't send your answers";
+    $("end-msg").textContent = "Check your internet and tap below. Your answers are saved on this phone.";
+    $("retry").classList.remove("hidden");
+  }
+}
+
+$("retry").addEventListener("click", () => { const p = load(PENDING_KEY); if (p) send(JSON.parse(p)); });
+
+// Returning visitor: resend anything unsent, otherwise block a second attempt
+(function init() {
+  const pending = load(PENDING_KEY);
+  if (pending) { show("s-end"); send(JSON.parse(pending)); return; }
+  if (load(DONE_KEY)) show("s-done");
+})();
+</script>
+</body>
+</html>
