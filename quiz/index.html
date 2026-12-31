@@ -104,17 +104,24 @@ const QUESTIONS = [
 /* ================================================= */
 
 const $ = id => document.getElementById(id);
+const SEC = CONFIG.SECONDS_PER_QUESTION * 1000;
 const DONE_KEY = "ddplquiz_done_" + CONFIG.QUIZ_ID;
 const PENDING_KEY = "ddplquiz_pending_" + CONFIG.QUIZ_ID;
-let player = null, idx = 0, answers = [], tick = null, deadline = 0, shownAt = 0, startedAt = 0;
+const STATE_KEY = "ddplquiz_state_" + CONFIG.QUIZ_ID;
+// st = { name, phone, startedAt, idx, shownAt, answers[] } – saved after every step,
+// so a refresh resumes the same question and the clock never resets.
+let st = null, tick = null;
 
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function drop(k) { try { localStorage.removeItem(k); } catch (e) {} }
+function save() { store(STATE_KEY, JSON.stringify(st)); }
 
 $("rules").innerHTML =
   `<li>${QUESTIONS.length} questions, ${CONFIG.SECONDS_PER_QUESTION} seconds each</li>` +
   `<li>If time runs out, the question is skipped</li>` +
-  `<li>You can't go back, and you get one attempt only</li>` +
+  `<li>Refreshing won't stop the clock</li>` +
+  `<li>One attempt per mobile number</li>` +
   `<li>Fastest correct answers win ties</li>`;
 
 function show(id) { ["s-start","s-quiz","s-end","s-done"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
@@ -128,7 +135,7 @@ function cleanPhone(v) {
 
 ["name","phone"].forEach(id => $(id).addEventListener("input", () => { $("e-"+id).textContent = ""; }));
 
-$("f-start").addEventListener("submit", ev => {
+$("f-start").addEventListener("submit", async ev => {
   ev.preventDefault();
   const name = $("name").value.trim().replace(/\s+/g, " ");
   const phone = cleanPhone($("phone").value);
@@ -136,16 +143,38 @@ $("f-start").addEventListener("submit", ev => {
   if (name.length < 2) { $("e-name").textContent = "Enter your name"; ok = false; }
   if (!/^[6-9]\d{9}$/.test(phone)) { $("e-phone").textContent = "Enter a valid 10-digit mobile number"; ok = false; }
   if (!ok) return;
-  player = { name, phone };
-  startedAt = Date.now();
-  idx = 0; answers = [];
+  const btn = ev.target.querySelector("button"); btn.disabled = true; btn.textContent = "Checking…";
+  let res = null;
+  try {
+    const r = await fetch(CONFIG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "start", quiz: CONFIG.QUIZ_ID, name, phone }) });
+    res = await r.json();
+  } catch (e) { res = null; }
+  btn.disabled = false; btn.textContent = "Start quiz";
+  if (!res) { $("e-phone").textContent = "Couldn't connect. Check your internet and try again."; return; }
+  if (!res.ok) { $("e-phone").textContent = res.reason === "used" ? "This number has already played. One attempt per number." : "Enter a valid 10-digit mobile number"; return; }
+  st = { name, phone, startedAt: Date.now(), idx: 0, shownAt: Date.now(), answers: [] };
+  save();
   show("s-quiz");
-  showQuestion();
+  render();
 });
 
-function showQuestion() {
-  const item = QUESTIONS[idx];
-  $("count").textContent = `Question ${idx + 1} of ${QUESTIONS.length}`;
+// Skip every question whose 15 seconds ran out while the page was closed or refreshing.
+function catchUp() {
+  while (st.idx < QUESTIONS.length && Date.now() >= st.shownAt + SEC) {
+    st.answers.push({ q: st.idx + 1, a: "", ms: SEC });
+    st.shownAt += SEC;
+    st.idx++;
+  }
+  save();
+}
+
+function render() {
+  clearInterval(tick);
+  catchUp();
+  if (st.idx >= QUESTIONS.length) return finish();
+  const item = QUESTIONS[st.idx];
+  $("count").textContent = `Question ${st.idx + 1} of ${QUESTIONS.length}`;
   $("qtext").textContent = item.q;
   const box = $("opts"); box.innerHTML = "";
   item.o.forEach((text, i) => {
@@ -156,45 +185,42 @@ function showQuestion() {
     b.addEventListener("click", () => choose(i, b), { once: true });
     box.appendChild(b);
   });
-  shownAt = Date.now();
-  deadline = shownAt + CONFIG.SECONDS_PER_QUESTION * 1000;
-  clearInterval(tick);
   tick = setInterval(update, 100);
   update();
 }
 
 function update() {
-  const left = Math.max(0, deadline - Date.now());
+  const left = Math.max(0, st.shownAt + SEC - Date.now());
   const secs = Math.ceil(left / 1000);
   $("timer").textContent = secs;
   $("timer").classList.toggle("low", secs <= 5);
-  $("bar").style.width = (left / (CONFIG.SECONDS_PER_QUESTION * 1000) * 100) + "%";
-  if (left <= 0) record(null);
+  $("bar").style.width = (left / SEC * 100) + "%";
+  if (left <= 0) render();   // time up: catchUp() records the skip and moves on
 }
 
 function choose(i, btn) {
-  if (Date.now() > deadline) return;
+  const now = Date.now();
+  if (now >= st.shownAt + SEC) return render();
+  clearInterval(tick);
   [...$("opts").children].forEach(b => b.disabled = true);
   btn.classList.add("picked");
-  record(i);
-}
-
-function record(choice) {
-  clearInterval(tick);
-  answers.push({ q: idx + 1, a: choice === null ? "" : "ABCD"[choice], ms: choice === null ? CONFIG.SECONDS_PER_QUESTION * 1000 : Date.now() - shownAt });
-  idx++;
-  if (idx < QUESTIONS.length) setTimeout(showQuestion, choice === null ? 0 : 250);
-  else finish();
+  st.answers.push({ q: st.idx + 1, a: "ABCD"[i], ms: now - st.shownAt });
+  st.idx++;
+  st.shownAt = now + 250;   // next question appears after a short pause
+  save();
+  setTimeout(render, 250);
 }
 
 function finish() {
+  clearInterval(tick);
   const payload = {
-    quiz: CONFIG.QUIZ_ID, name: player.name, phone: player.phone,
-    startedAt: new Date(startedAt).toISOString(), totalMs: Date.now() - startedAt,
-    answers, ua: navigator.userAgent.slice(0, 120)
+    quiz: CONFIG.QUIZ_ID, name: st.name, phone: st.phone,
+    startedAt: new Date(st.startedAt).toISOString(), totalMs: Date.now() - st.startedAt,
+    answers: st.answers.slice(0, QUESTIONS.length), ua: navigator.userAgent.slice(0, 120)
   };
   store(PENDING_KEY, JSON.stringify(payload));
   store(DONE_KEY, "1");
+  drop(STATE_KEY);
   show("s-end");
   send(payload);
 }
@@ -205,7 +231,7 @@ async function send(payload) {
   $("end-msg").textContent = "Please don't close this page.";
   try {
     await fetch(CONFIG.ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
-    try { localStorage.removeItem(PENDING_KEY); } catch (e) {}
+    drop(PENDING_KEY);
     $("end-title").textContent = "Answers submitted!";
     $("end-msg").textContent = `Thanks ${payload.name}. Results will be announced by the host. 🏆`;
   } catch (e) {
@@ -217,11 +243,14 @@ async function send(payload) {
 
 $("retry").addEventListener("click", () => { const p = load(PENDING_KEY); if (p) send(JSON.parse(p)); });
 
-// Returning visitor: resend anything unsent, otherwise block a second attempt
+// On every page load: unsent answers → resend; quiz in progress → resume with the clock still running; finished → block.
 (function init() {
   const pending = load(PENDING_KEY);
   if (pending) { show("s-end"); send(JSON.parse(pending)); return; }
-  if (load(DONE_KEY)) show("s-done");
+  if (load(DONE_KEY)) { show("s-done"); return; }
+  const saved = load(STATE_KEY);
+  if (saved) { try { st = JSON.parse(saved); } catch (e) { st = null; } }
+  if (st && st.phone) { show("s-quiz"); render(); }
 })();
 </script>
 </body>
