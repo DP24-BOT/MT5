@@ -200,6 +200,7 @@ async function api(body, tries = 3) {
 async function loadNames() {
   $("name").placeholder = "Loading players…";
   const r = await api({ action: "names" });
+  if (r && r.closed) return showClosed();
   names = r && r.ok ? r.names : [];
   $("name").placeholder = names.length ? "Type your name…" : "Couldn't load names. Refresh the page.";
   const cap = document.createElement("div");
@@ -267,6 +268,7 @@ $("f-start").addEventListener("submit", async ev => {
   $("go").textContent = "START QUIZ";
   if (!res) { $("e-phone").textContent = "Couldn't connect. Check your internet and try again."; validate(); return; }
   if (!res.ok) {
+    if (res.reason === "closed") return showClosed();
     if (res.reason === "used") $("e-phone").textContent = "This number has already played.";
     else if (res.reason === "name_taken") {
       $("e-name").textContent = `${chosen} has already played. Pick your own name.`;
@@ -347,6 +349,12 @@ function finished() {
   drop(PLAYER_KEY);
   show("s-end");
   $("end-msg").textContent = `Thanks ${player ? player.name : ""}! Results will be announced by the host. 🏆`;
+}
+
+function showClosed() {
+  show("s-end");
+  $("end-title").textContent = "QUIZ CLOSED";
+  $("end-msg").textContent = "Entries for the DDPL Quiz are now closed. Thanks to everyone who played — results will be announced by the host. 🏆";
 }
 
 // On load: finished → block; quiz in progress → resume where the server clock says; else load names.
