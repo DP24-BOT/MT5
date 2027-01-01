@@ -330,7 +330,372 @@ async function send(a, btn) {
   clearInterval(tick);
   [...$("opts").children].forEach(b => b.disabled = true);
   if (btn) btn.classList.add("pick");
-  await new Promise(r => setTimeout(r, 250));
+  loadingView(true, cur.n >= cur.total ? "Submitting your answers…" : "Dealing the next question…");
+  render(await api({ action: "answer", phone: player.phone, q: cur.n, a }));
+}
+
+async function reconnect() {
+  loadingView(true, "Reconnecting… the clock keeps running.");
+  await new Promise(r => setTimeout(r, 2000));
+  render(await api({ action: "state", phone: player.phone }));
+}
+
+function finished() {
+  clearInterval(tick);
+  store(DONE_KEY, "1");
+  drop(PLAYER_KEY);
+  show("s-end");
+  $("end-msg").textContent = `Thanks ${player ? player.name : ""}! Results will be announced by the host. 🏆`;
+}
+
+// On load: finished → block; quiz in progress → resume where the server clock says; else load names.
+(async function init() {
+  if (load(DONE_KEY)) { show("s-done"); return; }
+  try { player = JSON.parse(load(PLAYER_KEY) || "null"); } catch (e) { player = null; }
+  if (player && player.phone) {
+    $("pill").textContent = player.name;
+    show("s-quiz");
+    loadingView(true, "Loading your quiz…");
+    render(await api({ action: "state", phone: player.phone }));
+    return;
+  }
+  loadNames();
+})();
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>DDPL Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Graduate&family=Rajdhani:wght@500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper:#efece6; --card:#fff; --line:#d9d4ca; --ink:#16161a; --ink2:#6b6a66; --brass:#b8791a;
+    --gold:#f0cd7c; --edge:#c0903a; --red:#c0262f;
+    --metal:linear-gradient(180deg,#fffbe6 0%,#ffe9a8 34%,#e9bf5c 60%,#c0903a 76%,#ffe7a3 100%);
+    --display:"Graduate",Georgia,serif; --ui:"Rajdhani","Roboto Mono",sans-serif; --mono:"Roboto Mono",ui-monospace,monospace;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; min-height:100vh; background:var(--paper); color:var(--ink); font-family:var(--mono); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; background:#fff; border-bottom:2px solid #2a2416; position:sticky; top:0; z-index:5; }
+  .logo { font-family:var(--display); font-size:19px; letter-spacing:.04em; }
+  .logo b { color:var(--brass); font-weight:400; }
+  .pill { font-family:var(--ui); font-weight:700; font-size:13px; color:var(--ink2); letter-spacing:.1em; text-transform:uppercase; max-width:55%; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  main { max-width:480px; margin:0 auto; padding:16px 16px 40px; }
+  .hidden { display:none !important; }
+
+  /* ---- DDPL card deck (start screen + loading) ---- */
+  .deck { height:230px; position:relative; border-radius:14px; background:radial-gradient(circle at 50% 38%,#fff 0%,#e9e4da 72%); border:1px solid var(--line); overflow:hidden; margin-bottom:16px; }
+  .dcard { position:absolute; left:50%; top:50%; width:84px; height:120px; margin:-60px 0 0 -42px; border-radius:9px; background:#121212; border:2px solid var(--edge);
+           box-shadow:0 12px 20px rgba(0,0,0,.35); display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--gold); font-family:var(--display); font-size:13px;
+           transform:translateX(calc(var(--i) * 62px)) rotate(calc(var(--i) * 8deg)) translateY(calc(var(--a) * 14px)); transition:transform .5s ease; }
+  .dcard.mid { z-index:2; transform:scale(1.12); }
+  .shield { width:30px; height:34px; border:2px solid #e9bf5c; border-radius:4px 4px 14px 14px; display:flex; align-items:center; justify-content:center; margin-bottom:6px; font-size:14px; }
+  .deck.shuffle .dcard { animation:shuffle 1.1s ease-in-out infinite; }
+  .deck.shuffle .dcard:nth-child(2n) { animation-delay:.18s; }
+  @keyframes shuffle { 0%,100% { transform:translateX(0) rotate(0); } 50% { transform:translateX(calc(var(--i) * 30px)) rotate(calc(var(--i) * -10deg)) translateY(-10px); } }
+  .deck-cap { position:absolute; bottom:10px; width:100%; text-align:center; font-family:var(--ui); font-weight:600; font-size:13px; color:var(--ink2); }
+  .deck-cap b { color:var(--brass); }
+
+  /* ---- start form ---- */
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  h2 { font-family:var(--display); font-weight:400; margin:0 0 2px; font-size:21px; letter-spacing:.03em; }
+  .sub { font-family:var(--ui); color:var(--ink2); font-weight:600; font-size:15px; margin-bottom:6px; }
+  label { display:block; font-family:var(--ui); font-weight:700; font-size:12px; letter-spacing:.14em; color:var(--ink2); margin:14px 0 6px; }
+  input { width:100%; padding:13px 12px; font-size:16px; font-family:var(--mono); border-radius:10px; border:1.5px solid var(--line); background:#faf8f4; color:var(--ink); outline:none; }
+  input:focus { border-color:var(--brass); }
+  .namebox { position:relative; }
+  .sugg { position:absolute; left:0; right:0; top:100%; margin-top:-2px; background:#fff; border:1.5px solid var(--brass); border-top:0; border-radius:0 0 10px 10px; max-height:230px; overflow:auto; z-index:4; box-shadow:0 10px 20px rgba(0,0,0,.1); }
+  .sugg button { display:block; width:100%; text-align:left; padding:11px 12px; border:0; border-top:1px solid #f0ece4; background:#fff; font-family:var(--ui); font-weight:600; font-size:16px; color:var(--ink); cursor:pointer; }
+  .sugg button:hover, .sugg button:focus { background:#fbf3e2; outline:none; }
+  .sugg .none { padding:11px 12px; font-family:var(--ui); font-size:15px; color:var(--ink2); }
+  .picked-name { display:flex; justify-content:space-between; align-items:center; padding:12px; border:1.5px solid var(--brass); border-radius:10px; background:#fbf3e2; font-family:var(--ui); font-weight:700; font-size:17px; }
+  .picked-name button { border:0; background:none; color:var(--brass); font-family:var(--ui); font-weight:700; font-size:14px; cursor:pointer; }
+  .hint { font-size:11px; color:var(--ink2); margin-top:5px; }
+  .err { color:var(--red); font-family:var(--ui); font-weight:600; font-size:14px; min-height:18px; margin-top:6px; }
+  .btn { width:100%; margin-top:14px; padding:14px; border-radius:11px; background:#16161a; color:var(--gold); font-family:var(--display); font-size:16px; letter-spacing:.06em; border:2px solid var(--edge); cursor:pointer; }
+  .btn:disabled { opacity:.35; cursor:default; }
+  .rules { font-family:var(--ui); font-weight:500; color:var(--ink2); font-size:15px; line-height:1.55; margin:14px 0 0; padding-left:18px; }
+
+  /* ---- question screen ---- */
+  .banner { border-radius:14px; padding:14px 16px; color:#fff; background:linear-gradient(120deg,#5b0d12,#a3121f 60%,#d2452a); display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+  .banner .n { font-family:var(--display); font-size:16px; letter-spacing:.03em; }
+  .banner .t { font-family:var(--ui); font-weight:700; font-size:38px; line-height:1; font-variant-numeric:tabular-nums; }
+  .banner .t.low { animation:pulse .5s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity:.55; } }
+  .bar { height:6px; width:160px; background:rgba(255,255,255,.25); border-radius:6px; margin-top:8px; overflow:hidden; }
+  .bar div { height:100%; width:100%; background:var(--metal); border-radius:6px; transition:width .1s linear; }
+  .qcard { background:#121212; border:2px solid var(--edge); border-radius:16px; padding:20px 18px; color:#fff; box-shadow:0 14px 26px rgba(0,0,0,.25); perspective:800px; }
+  .qcard.flip { animation:flip .45s ease-out; }
+  @keyframes flip { from { transform:rotateY(80deg) scale(.92); opacity:0; } to { transform:none; opacity:1; } }
+  .qcard .k { font-family:var(--ui); font-weight:700; letter-spacing:.16em; font-size:12px; color:var(--gold); }
+  .qcard p { font-family:var(--ui); font-weight:600; font-size:22px; line-height:1.25; margin:8px 0 0; }
+  .opt { display:flex; gap:12px; align-items:center; width:100%; text-align:left; margin-top:10px; background:#fff; border:1.5px solid var(--line); border-radius:12px; padding:13px 14px;
+         font-family:var(--ui); font-weight:600; font-size:18px; color:var(--ink); cursor:pointer; opacity:0; animation:deal .35s ease-out forwards; }
+  .opt:nth-child(2) { animation-delay:.06s; } .opt:nth-child(3) { animation-delay:.12s; } .opt:nth-child(4) { animation-delay:.18s; }
+  @keyframes deal { from { transform:translateY(14px); opacity:0; } to { transform:none; opacity:1; } }
+  .opt b { flex:none; width:28px; height:28px; border-radius:7px; background:#16161a; color:var(--gold); display:flex; align-items:center; justify-content:center; font-family:var(--display); font-weight:400; font-size:13px; }
+  .opt.pick { border-color:var(--brass); background:#fbf3e2; }
+  .opt:disabled { cursor:default; }
+  .loading { text-align:center; font-family:var(--ui); font-weight:600; color:var(--ink2); margin-top:12px; }
+
+  /* ---- end screens ---- */
+  .endcard { text-align:center; }
+  .trophy { width:96px; height:130px; margin:6px auto 12px; border-radius:10px; background:#121212; border:2px solid var(--edge); display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--gold); font-family:var(--display); box-shadow:0 12px 22px rgba(0,0,0,.3); }
+  .trophy .shield { width:36px; height:40px; font-size:18px; }
+  .muted { color:var(--ink2); font-family:var(--ui); font-weight:500; font-size:16px; }
+</style>
+</head>
+<body>
+<header><div class="logo">DDPL <b>QUIZ</b></div><div class="pill" id="pill">15 Q · 20 SEC</div></header>
+<main>
+  <section id="s-start">
+    <div class="deck" id="deck"></div>
+    <div class="card">
+      <h2>READY TO PLAY?</h2>
+      <div class="sub">Daredevil Premier League · Stats Quiz</div>
+      <form id="f-start" novalidate autocomplete="off">
+        <label for="name">YOUR NAME</label>
+        <div class="namebox" id="namebox">
+          <input id="name" placeholder="Type your name…" aria-describedby="e-name" aria-autocomplete="list" aria-controls="sugg">
+          <div class="sugg hidden" id="sugg" role="listbox"></div>
+        </div>
+        <div class="picked-name hidden" id="picked"><span id="picked-txt"></span><button type="button" id="change">Change</button></div>
+        <div class="err" id="e-name" aria-live="polite"></div>
+        <label for="phone">MOBILE NUMBER</label>
+        <input id="phone" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="10-digit number" aria-describedby="e-phone">
+        <div class="hint">10 digits only · no +91, no spaces</div>
+        <div class="err" id="e-phone" aria-live="polite"></div>
+        <button class="btn" type="submit" id="go" disabled>START QUIZ</button>
+      </form>
+      <ul class="rules">
+        <li>15 questions, 20 seconds each</li>
+        <li>If time runs out, the question is skipped</li>
+        <li>The clock keeps running even if you refresh or close the page</li>
+        <li>One attempt per player</li>
+        <li>Fastest correct answers win ties</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="s-quiz" class="hidden">
+    <div class="banner"><div><div class="n" id="count">QUESTION 1 / 15</div><div class="bar"><div id="bar"></div></div></div><div class="t" id="timer">20</div></div>
+    <div id="qwrap">
+      <div class="qcard" id="qcard"><div class="k">DDPL QUIZ</div><p id="qtext"></p></div>
+      <div id="opts"></div>
+    </div>
+    <div id="lwrap" class="hidden">
+      <div class="deck shuffle" id="deck2"></div>
+      <div class="loading" id="ltext">Dealing the next question…</div>
+    </div>
+  </section>
+
+  <section id="s-end" class="hidden">
+    <div class="card endcard">
+      <div class="trophy"><div class="shield">★</div>DDPL</div>
+      <h2 id="end-title">ANSWERS SUBMITTED!</h2>
+      <p class="muted" id="end-msg"></p>
+    </div>
+  </section>
+
+  <section id="s-done" class="hidden">
+    <div class="card endcard">
+      <div class="trophy"><div class="shield">★</div>DDPL</div>
+      <h2>YOU'VE ALREADY PLAYED</h2>
+      <p class="muted">One attempt per player. Thanks for playing!</p>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ================= HOST SETTINGS ================= */
+const CONFIG = {
+  ENDPOINT: "https://script.google.com/macros/s/AKfycby74p4PLqktuBcVQGck77LZ_SrfNsEQVOlKNbzVX4NnLHGUFA4B9SbqY1WhRqlX96Ys/exec",
+  QUIZ_ID: "ddpl-quiz-1"   // must match QUIZ_ID in the Google Sheet script
+};
+/* Questions and the player list come from the Google Sheet script. It sends questions
+   one at a time and times every question itself. ================================== */
+
+const $ = id => document.getElementById(id);
+const PLAYER_KEY = "ddplquiz_player_" + CONFIG.QUIZ_ID;
+const DONE_KEY = "ddplquiz_done_" + CONFIG.QUIZ_ID;
+let names = null, chosen = "", player = null, cur = null, tick = null, deadline = 0, busy = false;
+
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function drop(k) { try { localStorage.removeItem(k); } catch (e) {} }
+function show(id) { ["s-start","s-quiz","s-end","s-done"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
+
+function buildDeck(el, n) {
+  el.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const k = i - (n - 1) / 2, c = document.createElement("div");
+    c.className = "dcard" + (k === 0 ? " mid" : "");
+    c.style.setProperty("--i", k); c.style.setProperty("--a", Math.abs(k));
+    c.innerHTML = '<div class="shield">★</div>DDPL';
+    el.appendChild(c);
+  }
+}
+buildDeck($("deck"), 5);
+buildDeck($("deck2"), 5);
+
+async function api(body, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(CONFIG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(Object.assign({ quiz: CONFIG.QUIZ_ID }, body)) });
+      return await r.json();
+    } catch (e) { await new Promise(r => setTimeout(r, 1200)); }
+  }
+  return null;
+}
+
+/* ---------- name picker: type to search, must pick from the list ---------- */
+async function loadNames() {
+  $("name").placeholder = "Loading players…";
+  const r = await api({ action: "names" });
+  names = r && r.ok ? r.names : [];
+  $("name").placeholder = names.length ? "Type your name…" : "Couldn't load names. Refresh the page.";
+  const cap = document.createElement("div");
+  cap.className = "deck-cap"; cap.innerHTML = `<b>${names.length}</b> players still to play`;
+  $("deck").appendChild(cap);
+}
+
+function suggest() {
+  const q = $("name").value.trim().toLowerCase();
+  const box = $("sugg");
+  if (!q || !names) { box.classList.add("hidden"); return; }
+  const starts = names.filter(n => n.toLowerCase().startsWith(q));
+  const inside = names.filter(n => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q));
+  const list = starts.concat(inside).slice(0, 8);
+  box.innerHTML = "";
+  if (!list.length) box.innerHTML = '<div class="none">No player found, or this name has already played</div>';
+  list.forEach(n => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = n; b.setAttribute("role", "option");
+    b.addEventListener("click", () => pick(n));
+    box.appendChild(b);
+  });
+  box.classList.remove("hidden");
+}
+
+function pick(n) {
+  chosen = n;
+  $("picked-txt").textContent = n;
+  $("namebox").classList.add("hidden");
+  $("picked").classList.remove("hidden");
+  $("sugg").classList.add("hidden");
+  $("e-name").textContent = "";
+  validate();
+  $("phone").focus();
+}
+
+$("name").addEventListener("input", suggest);
+$("name").addEventListener("focus", suggest);
+document.addEventListener("click", e => { if (!$("namebox").contains(e.target)) $("sugg").classList.add("hidden"); });
+$("change").addEventListener("click", () => {
+  chosen = ""; $("picked").classList.add("hidden"); $("namebox").classList.remove("hidden");
+  $("name").value = ""; $("name").focus(); validate();
+});
+
+/* ---------- phone: digits only, exactly 10 ---------- */
+let phoneWarn = false;                         // set when someone tries +91, spaces etc.
+$("phone").addEventListener("beforeinput", e => {
+  if (e.data && /\D/.test(e.data)) {          // block any non-digit key or paste
+    e.preventDefault();
+    phoneWarn = true;
+    $("e-phone").textContent = "Type only your 10-digit number, without +91 or spaces";
+  }
+});
+$("phone").addEventListener("input", () => {
+  const v = $("phone").value.replace(/\D/g, "").slice(0, 10);
+  if ($("phone").value !== v) $("phone").value = v;
+  if (!v) phoneWarn = false;
+  let msg = phoneWarn ? "Type only your 10-digit number, without +91 or spaces" : "";
+  if (v.length === 10 && !/^[6-9]/.test(v)) msg = "Mobile numbers start with 6, 7, 8 or 9";
+  $("e-phone").textContent = msg;
+  validate();
+});
+function validate() { $("go").disabled = !(chosen && /^[6-9]\d{9}$/.test($("phone").value) && !phoneWarn); }
+
+$("f-start").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  if ($("go").disabled) return;
+  const phone = $("phone").value;
+  $("go").disabled = true; $("go").textContent = "CHECKING…";
+  const res = await api({ action: "start", name: chosen, phone }, 1);
+  $("go").textContent = "START QUIZ";
+  if (!res) { $("e-phone").textContent = "Couldn't connect. Check your internet and try again."; validate(); return; }
+  if (!res.ok) {
+    if (res.reason === "used") $("e-phone").textContent = "This number has already played.";
+    else if (res.reason === "name_taken") {
+      $("e-name").textContent = `${chosen} has already played. Pick your own name.`;
+      names = names.filter(n => n !== chosen); $("change").click();
+    }
+    else if (res.reason === "name") { $("e-name").textContent = "Pick your name from the list."; $("change").click(); }
+    else $("e-phone").textContent = "Enter a valid 10-digit mobile number";
+    validate();
+    return;
+  }
+  player = { name: chosen, phone };
+  store(PLAYER_KEY, JSON.stringify(player));
+  $("pill").textContent = chosen;
+  show("s-quiz");
+  render(res);
+});
+
+/* ---------- quiz ---------- */
+function loadingView(on, text) {
+  $("qwrap").classList.toggle("hidden", on);
+  $("lwrap").classList.toggle("hidden", !on);
+  if (text) $("ltext").textContent = text;
+}
+
+function render(v) {
+  clearInterval(tick);
+  busy = false;
+  if (!v) return reconnect();
+  if (v.done) return finished();
+  cur = v;
+  loadingView(false);
+  $("count").textContent = `QUESTION ${v.n} / ${v.total}`;
+  $("qtext").textContent = v.q;
+  const qc = $("qcard"); qc.classList.remove("flip"); void qc.offsetWidth; qc.classList.add("flip");
+  const box = $("opts"); box.innerHTML = "";
+  v.o.forEach((text, i) => {
+    const b = document.createElement("button");
+    b.className = "opt"; b.type = "button";
+    const letter = document.createElement("b"); letter.textContent = "ABCD"[i];
+    b.append(letter, document.createTextNode(text));
+    b.addEventListener("click", () => send("ABCD"[i], b), { once: true });
+    box.appendChild(b);
+  });
+  deadline = Date.now() + v.leftMs;
+  tick = setInterval(update, 100);
+  update();
+}
+
+function update() {
+  const total = cur.secs * 1000;
+  const left = Math.max(0, deadline - Date.now());
+  const secs = Math.ceil(left / 1000);
+  $("timer").textContent = secs;
+  $("timer").classList.toggle("low", secs <= 5);
+  $("bar").style.width = (left / total * 100) + "%";
+  if (left <= 0) send("", null);            // time up: skip
+}
+
+async function send(a, btn) {
+  if (busy) return;
+  busy = true;
+  clearInterval(tick);
+  [...$("opts").children].forEach(b => b.disabled = true);
+  if (btn) btn.classList.add("pick");
   loadingView(true, cur.n >= cur.total ? "Submitting your answers…" : "Dealing the next question…");
   render(await api({ action: "answer", phone: player.phone, q: cur.n, a }));
 }
