@@ -76,55 +76,39 @@
 <script>
 /* ================= HOST SETTINGS ================= */
 const CONFIG = {
-  // Paste your Google Apps Script web-app URL here (ends with /exec)
   ENDPOINT: "https://script.google.com/macros/s/AKfycby74p4PLqktuBcVQGck77LZ_SrfNsEQVOlKNbzVX4NnLHGUFA4B9SbqY1WhRqlX96Ys/exec",
-  SECONDS_PER_QUESTION: 15,
-  QUIZ_ID: "ddpl-quiz-1"   // change this when you run a new quiz
+  QUIZ_ID: "ddpl-quiz-1"   // must match QUIZ_ID in the Google Sheet script
 };
-
-/* Questions only. The correct answers live in the Google Sheet script,
-   so nobody can find them by looking at this page. */
-const QUESTIONS = [
-  { q: "Who has scored the most runs in DDPL history?", o: ["Nikhil", "Suhail", "Siraj", "Dhasharath"] },
-  { q: "Who has taken the most wickets in DDPL history?", o: ["Suhail", "Nagendra Prasad", "Nikhil", "Prasanna BR"] },
-  { q: "Who hit 9 sixes in an 8-over innings (77 off 26)?", o: ["Ajay", "Sandesh B", "Siraj", "Revanth"] },
-  { q: "Who scored DDPL's only century (113)?", o: ["Siraj", "Suhail", "Ajay", "Sandesh B"] },
-  { q: "Who has the best bowling figures in DDPL: 5 wickets for 4 runs?", o: ["Nikhil", "Nagendra Prasad", "Yogesh K", "Balu H"] },
-  { q: "Who took 4 wickets in a single over for just 2 runs?", o: ["Balu H", "Suhail", "Yogesh K", "T.S Mahesh"] },
-  { q: "Who reached 30 runs in only 6 balls?", o: ["Siraj", "Likith", "Siddu", "Sandesh B"] },
-  { q: "What is the highest team total in an 8-over DDPL match?", o: ["89", "93", "100", "92"] },
-  { q: "Who has taken the most catches in DDPL?", o: ["Suhail", "Nikhil", "Darshan Patil", "Sandeep B R"] },
-  { q: "How many hat-tricks have been taken in DDPL?", o: ["1", "2", "3", "5"] },
-  { q: "Who has played the most DDPL matches?", o: ["Yadhu", "Suhail", "Nikhil", "Nagendra Prasad"] },
-  { q: "Nikhil has dismissed which batter a record 17 times?", o: ["Yadhu", "Suhail", "Dhasharath", "Nagendra Prasad"] },
-  { q: "Where do DDPL batters score the most runs?", o: ["Long-off", "Deep extra cover", "Deep mid-wicket", "Deep backward square leg"] },
-  { q: "Who smashed 34 runs in the very first over of an innings?", o: ["Siraj", "Jayadevan V", "Revanth", "Sandesh B"] },
-  { q: "Which captain's team has won the most DDPL matches?", o: ["Ajay", "Yogi", "Vishwa", "Prasanna"] }
-];
-/* ================================================= */
+/* Questions are NOT in this page. The Google Sheet script sends them one at a time
+   and times every question itself. ================================================ */
 
 const $ = id => document.getElementById(id);
-const SEC = CONFIG.SECONDS_PER_QUESTION * 1000;
+const PLAYER_KEY = "ddplquiz_player_" + CONFIG.QUIZ_ID;
 const DONE_KEY = "ddplquiz_done_" + CONFIG.QUIZ_ID;
-const PENDING_KEY = "ddplquiz_pending_" + CONFIG.QUIZ_ID;
-const STATE_KEY = "ddplquiz_state_" + CONFIG.QUIZ_ID;
-// st = { name, phone, startedAt, idx, shownAt, answers[] } – saved after every step,
-// so a refresh resumes the same question and the clock never resets.
-let st = null, tick = null;
+let player = null, cur = null, tick = null, deadline = 0, busy = false;
 
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function drop(k) { try { localStorage.removeItem(k); } catch (e) {} }
-function save() { store(STATE_KEY, JSON.stringify(st)); }
+function show(id) { ["s-start","s-quiz","s-end","s-done"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
 
 $("rules").innerHTML =
-  `<li>${QUESTIONS.length} questions, ${CONFIG.SECONDS_PER_QUESTION} seconds each</li>` +
+  `<li>15 questions, 20 seconds each</li>` +
   `<li>If time runs out, the question is skipped</li>` +
-  `<li>The clock keeps running even if you refresh or close the page — answers auto-submit when time is up</li>` +
+  `<li>The clock keeps running even if you refresh or close the page</li>` +
   `<li>One attempt per mobile number</li>` +
   `<li>Fastest correct answers win ties</li>`;
 
-function show(id) { ["s-start","s-quiz","s-end","s-done"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
+async function api(body, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(CONFIG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(Object.assign({ quiz: CONFIG.QUIZ_ID }, body)) });
+      return await r.json();
+    } catch (e) { await new Promise(r => setTimeout(r, 1200)); }
+  }
+  return null;
+}
 
 function cleanPhone(v) {
   let d = v.replace(/\D/g, "");
@@ -144,121 +128,83 @@ $("f-start").addEventListener("submit", async ev => {
   if (!/^[6-9]\d{9}$/.test(phone)) { $("e-phone").textContent = "Enter a valid 10-digit mobile number"; ok = false; }
   if (!ok) return;
   const btn = ev.target.querySelector("button"); btn.disabled = true; btn.textContent = "Checking…";
-  let res = null;
-  try {
-    const r = await fetch(CONFIG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "start", quiz: CONFIG.QUIZ_ID, name, phone }) });
-    res = await r.json();
-  } catch (e) { res = null; }
+  const res = await api({ action: "start", name, phone }, 1);
   btn.disabled = false; btn.textContent = "Start quiz";
   if (!res) { $("e-phone").textContent = "Couldn't connect. Check your internet and try again."; return; }
   if (!res.ok) { $("e-phone").textContent = res.reason === "used" ? "This number has already played. One attempt per number." : "Enter a valid 10-digit mobile number"; return; }
-  st = { name, phone, startedAt: Date.now(), idx: 0, shownAt: Date.now(), answers: [] };
-  save();
+  player = { name, phone };
+  store(PLAYER_KEY, JSON.stringify(player));
   show("s-quiz");
-  render();
+  render(res);
 });
 
-// Skip every question whose 15 seconds ran out while the page was closed or refreshing.
-function catchUp() {
-  while (st.idx < QUESTIONS.length && Date.now() >= st.shownAt + SEC) {
-    st.answers.push({ q: st.idx + 1, a: "", ms: SEC });
-    st.shownAt += SEC;
-    st.idx++;
-  }
-  save();
-}
-
-function render() {
+function render(v) {
   clearInterval(tick);
-  catchUp();
-  if (st.idx >= QUESTIONS.length) return finish();
-  const item = QUESTIONS[st.idx];
-  $("count").textContent = `Question ${st.idx + 1} of ${QUESTIONS.length}`;
-  $("qtext").textContent = item.q;
+  busy = false;
+  if (!v) return reconnect();
+  if (v.done) return finished();
+  cur = v;
+  $("count").textContent = `Question ${v.n} of ${v.total}`;
+  $("qtext").textContent = v.q;
   const box = $("opts"); box.innerHTML = "";
-  item.o.forEach((text, i) => {
+  v.o.forEach((text, i) => {
     const b = document.createElement("button");
     b.className = "opt"; b.type = "button";
     const letter = document.createElement("b"); letter.textContent = "ABCD"[i];
     b.append(letter, document.createTextNode(text));
-    b.addEventListener("click", () => choose(i, b), { once: true });
+    b.addEventListener("click", () => send("ABCD"[i], b), { once: true });
     box.appendChild(b);
   });
+  deadline = Date.now() + v.leftMs;
   tick = setInterval(update, 100);
   update();
 }
 
 function update() {
-  const left = Math.max(0, st.shownAt + SEC - Date.now());
+  const total = cur.secs * 1000;
+  const left = Math.max(0, deadline - Date.now());
   const secs = Math.ceil(left / 1000);
   $("timer").textContent = secs;
   $("timer").classList.toggle("low", secs <= 5);
-  $("bar").style.width = (left / SEC * 100) + "%";
-  if (left <= 0) render();   // time up: catchUp() records the skip and moves on
+  $("bar").style.width = (left / total * 100) + "%";
+  if (left <= 0) send("", null);            // time up: skip
 }
 
-function choose(i, btn) {
-  const now = Date.now();
-  if (now >= st.shownAt + SEC) return render();
+async function send(a, btn) {
+  if (busy) return;
+  busy = true;
   clearInterval(tick);
   [...$("opts").children].forEach(b => b.disabled = true);
-  btn.classList.add("picked");
-  st.answers.push({ q: st.idx + 1, a: "ABCD"[i], ms: now - st.shownAt });
-  post({ action: "answer", quiz: CONFIG.QUIZ_ID, phone: st.phone, q: st.idx + 1, a: "ABCD"[i], ms: now - st.shownAt });
-  st.idx++;
-  st.shownAt = now + 250;   // next question appears after a short pause
-  save();
-  setTimeout(render, 250);
+  if (btn) btn.classList.add("picked");
+  render(await api({ action: "answer", phone: player.phone, q: cur.n, a }));
 }
 
-// Sends to the sheet even if the tab is being closed (sendBeacon survives page unload).
-function post(obj) {
-  const body = JSON.stringify(obj);
-  try { if (navigator.sendBeacon && navigator.sendBeacon(CONFIG.ENDPOINT, new Blob([body], { type: "text/plain;charset=utf-8" }))) return; } catch (e) {}
-  fetch(CONFIG.ENDPOINT, { method: "POST", mode: "no-cors", keepalive: true, headers: { "Content-Type": "text/plain;charset=utf-8" }, body }).catch(() => {});
+async function reconnect() {
+  $("count").textContent = "Reconnecting…";
+  $("qtext").textContent = "Check your internet. The clock keeps running.";
+  $("opts").innerHTML = "";
+  await new Promise(r => setTimeout(r, 2000));
+  render(await api({ action: "state", phone: player.phone }));
 }
 
-function finish() {
+function finished() {
   clearInterval(tick);
-  const payload = {
-    action: "finish", quiz: CONFIG.QUIZ_ID, name: st.name, phone: st.phone,
-    startedAt: new Date(st.startedAt).toISOString(), totalMs: Date.now() - st.startedAt,
-    answers: st.answers.slice(0, QUESTIONS.length), ua: navigator.userAgent.slice(0, 120)
-  };
-  store(PENDING_KEY, JSON.stringify(payload));
   store(DONE_KEY, "1");
-  drop(STATE_KEY);
+  drop(PLAYER_KEY);
   show("s-end");
-  send(payload);
+  $("end-title").textContent = "Answers submitted!";
+  $("end-msg").textContent = `Thanks ${player ? player.name : ""}. Results will be announced by the host. 🏆`;
 }
 
-async function send(payload) {
-  $("retry").classList.add("hidden");
-  $("end-title").textContent = "Submitting…";
-  $("end-msg").textContent = "Please don't close this page.";
-  try {
-    await fetch(CONFIG.ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
-    drop(PENDING_KEY);
-    $("end-title").textContent = "Answers submitted!";
-    $("end-msg").textContent = `Thanks ${payload.name}. Results will be announced by the host. 🏆`;
-  } catch (e) {
-    $("end-title").textContent = "Couldn't send your answers";
-    $("end-msg").textContent = "Check your internet and tap below. Your answers are saved on this phone.";
-    $("retry").classList.remove("hidden");
-  }
-}
-
-$("retry").addEventListener("click", () => { const p = load(PENDING_KEY); if (p) send(JSON.parse(p)); });
-
-// On every page load: unsent answers → resend; quiz in progress → resume with the clock still running; finished → block.
-(function init() {
-  const pending = load(PENDING_KEY);
-  if (pending) { show("s-end"); send(JSON.parse(pending)); return; }
+// On load: finished → block; quiz in progress → resume where the server clock says.
+(async function init() {
   if (load(DONE_KEY)) { show("s-done"); return; }
-  const saved = load(STATE_KEY);
-  if (saved) { try { st = JSON.parse(saved); } catch (e) { st = null; } }
-  if (st && st.phone) { show("s-quiz"); render(); }
+  try { player = JSON.parse(load(PLAYER_KEY) || "null"); } catch (e) { player = null; }
+  if (player && player.phone) {
+    show("s-quiz");
+    $("count").textContent = "Loading…";
+    render(await api({ action: "state", phone: player.phone }));
+  }
 })();
 </script>
 </body>
