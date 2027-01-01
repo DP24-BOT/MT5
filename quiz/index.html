@@ -105,7 +105,7 @@
         <div class="picked-name hidden" id="picked"><span id="picked-txt"></span><button type="button" id="change">Change</button></div>
         <div class="err" id="e-name" aria-live="polite"></div>
         <label for="phone">MOBILE NUMBER</label>
-        <input id="phone" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="10-digit number" aria-describedby="e-phone">
+        <input id="phone" inputmode="numeric" pattern="[0-9]*" placeholder="10-digit number" aria-describedby="e-phone">
         <div class="hint">10 digits only · no +91, no spaces</div>
         <div class="err" id="e-phone" aria-live="polite"></div>
         <ul class="rules">
@@ -244,25 +244,19 @@ $("change").addEventListener("click", () => {
   $("name").value = ""; $("name").focus(); validate();
 });
 
-/* ---------- phone: digits only, exactly 10 ---------- */
-let phoneWarn = false;                         // set when someone tries +91, spaces etc.
-$("phone").addEventListener("beforeinput", e => {
-  if (e.data && /\D/.test(e.data)) {          // block any non-digit key or paste
-    e.preventDefault();
-    phoneWarn = true;
-    $("e-phone").textContent = "Type only your 10-digit number, without +91 or spaces";
-  }
-});
+/* ---------- phone: keep only the 10-digit number ---------- */
+// Phones often add spaces, dashes or +91 (keyboards, autofill, paste). Clean it instead of blocking.
 $("phone").addEventListener("input", () => {
-  const v = $("phone").value.replace(/\D/g, "").slice(0, 10);
-  if ($("phone").value !== v) $("phone").value = v;
-  if (!v) phoneWarn = false;
-  let msg = phoneWarn ? "Type only your 10-digit number, without +91 or spaces" : "";
+  const raw = $("phone").value;
+  let v = raw.replace(/\D/g, "");
+  if (v.length > 10) v = v.slice(-10);          // +91 / 0 in front: keep the last 10 digits
+  if (raw !== v) $("phone").value = v;
+  let msg = "";
   if (v.length === 10 && !/^[6-9]/.test(v)) msg = "Mobile numbers start with 6, 7, 8 or 9";
   $("e-phone").textContent = msg;
   validate();
 });
-function validate() { $("go").disabled = !(chosen && /^[6-9]\d{9}$/.test($("phone").value) && !phoneWarn); }
+function validate() { $("go").disabled = !(chosen && /^[6-9]\d{9}$/.test($("phone").value)); }
 
 $("f-start").addEventListener("submit", async ev => {
   ev.preventDefault();
