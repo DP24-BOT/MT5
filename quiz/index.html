@@ -52,6 +52,9 @@
   .picked-name button { border:0; background:none; color:var(--brass); font-family:var(--ui); font-weight:700; font-size:14px; cursor:pointer; }
   .hint { font-size:11px; color:var(--ink2); margin-top:5px; }
   .err { color:var(--red); font-family:var(--ui); font-weight:600; font-size:14px; min-height:18px; margin-top:6px; }
+  .notice { margin-top:14px; padding:12px 14px; border-radius:11px; background:#16161a; border:2px solid var(--edge); color:#f3ead6; font-family:var(--ui); font-weight:500; font-size:15px; line-height:1.45; }
+  .notice b { display:block; font-family:var(--display); font-weight:400; font-size:14px; letter-spacing:.05em; color:var(--gold); margin-bottom:6px; }
+  .notice p { margin:0 0 6px; } .notice p:last-child { margin:0; }
   .btn { width:100%; margin-top:14px; padding:14px; border-radius:11px; background:#16161a; color:var(--gold); font-family:var(--display); font-size:16px; letter-spacing:.06em; border:2px solid var(--edge); cursor:pointer; }
   .btn:disabled { opacity:.35; cursor:default; }
   .rules { font-family:var(--ui); font-weight:500; color:var(--ink2); font-size:15px; line-height:1.55; margin:14px 0 0; padding-left:18px; }
@@ -105,6 +108,11 @@
         <input id="phone" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="10-digit number" aria-describedby="e-phone">
         <div class="hint">10 digits only · no +91, no spaces</div>
         <div class="err" id="e-phone" aria-live="polite"></div>
+        <div class="notice" role="note">
+          <b>🤖 ANTI-CHEAT NOTICE</b>
+          <p>Fought AI with AI to prevent you from using AI to cheat, unlike how we do for NO balls in our weekly games!</p>
+          <p>A special third umpire is watching if you switch tabs, take screenshots, etc. So let’s play fair here and save the fight for the ground as usual!</p>
+        </div>
         <button class="btn" type="submit" id="go" disabled>START QUIZ</button>
       </form>
       <ul class="rules">
