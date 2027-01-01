@@ -108,6 +108,13 @@
         <input id="phone" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="10-digit number" aria-describedby="e-phone">
         <div class="hint">10 digits only · no +91, no spaces</div>
         <div class="err" id="e-phone" aria-live="polite"></div>
+        <ul class="rules">
+          <li>15 questions, 30 seconds each</li>
+          <li>If time runs out, the question is skipped</li>
+          <li>The clock keeps running even if you refresh or close the page</li>
+          <li>One attempt per player</li>
+          <li>Fastest correct answers win ties</li>
+        </ul>
         <div class="notice" role="note">
           <b>🤖 ANTI-CHEAT NOTICE</b>
           <p>Fought AI with AI to prevent you from using AI to cheat, unlike how we do for NO balls in our weekly games!</p>
@@ -115,13 +122,6 @@
         </div>
         <button class="btn" type="submit" id="go" disabled>START QUIZ</button>
       </form>
-      <ul class="rules">
-        <li>15 questions, 30 seconds each</li>
-        <li>If time runs out, the question is skipped</li>
-        <li>The clock keeps running even if you refresh or close the page</li>
-        <li>One attempt per player</li>
-        <li>Fastest correct answers win ties</li>
-      </ul>
     </div>
   </section>
 
